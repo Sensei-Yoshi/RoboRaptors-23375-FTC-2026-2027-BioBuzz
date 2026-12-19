@@ -14,7 +14,7 @@ import com.qualcomm.robotcore.util.ElapsedTime;
  *   1. Spin the shoot motor up to the same velocity RegionalTeleOp uses.
  *   2. Open the gate and run the intake at INTAKE_POWER for FEED_TIME_SECONDS to feed.
  *   3. Stop the shooter and intake, close the gate.
- *   4. Turn right a little, then drive straight forward to leave.
+ *   4. Drive forward briefly, strafe left, then drive straight forward to leave.
  */
 @Autonomous(name = "LeaveAuto", group = "Competition")
 public class LeaveAuto extends LinearOpMode {
@@ -36,16 +36,17 @@ public class LeaveAuto extends LinearOpMode {
     private static final double SHOOT_VELOCITY = 1378; // ticks/sec
 
     // Shooting.
-    private static final double INTAKE_POWER = 0.72;
+    private static final double INTAKE_POWER = -0.72;
     private static final double FEED_TIME_SECONDS = 5.0;
     // How long to let the flywheel spin up before feeding.
     private static final double SPIN_UP_SECONDS = 3.0;
     // Pause after shooting, before the robot starts moving.
-    private static final double PAUSE_AFTER_SHOOT_SECONDS = 3.0;
+    private static final double PAUSE_AFTER_SHOOT_SECONDS = 1.0;
 
     // Driving. TODO: tune on the robot.
-    private static final double TURN_TIME_SECONDS = 0.35;
-    private static final double TURN_POWER = -0.4;
+    private static final double FIRST_FORWARD_TIME_SECONDS = 0.5;
+    private static final double STRAFE_TIME_SECONDS = 1.8;
+    private static final double STRAFE_POWER = 0.5;
     private static final double DRIVE_TIME_SECONDS = 4.0;
     private static final double DRIVE_POWER = 0.5;
 
@@ -62,7 +63,7 @@ public class LeaveAuto extends LinearOpMode {
         backRight = hardwareMap.get(DcMotor.class, BACK_RIGHT_NAME);
 
         // Same directions as RegionalTeleOp so positive power drives forward.
-        frontLeft.setDirection(DcMotorSimple.Direction.REVERSE);
+        frontLeft.setDirection(DcMotorSimple.Direction.FORWARD);
         backLeft.setDirection(DcMotorSimple.Direction.FORWARD);
         frontRight.setDirection(DcMotorSimple.Direction.REVERSE);
         backRight.setDirection(DcMotorSimple.Direction.REVERSE);
@@ -90,7 +91,7 @@ public class LeaveAuto extends LinearOpMode {
         // Close the gate during init so nothing can feed before the shot.
         gate.setPosition(GATE_OPEN);
 
-        telemetry.addData("Status", "Ready - shoot, turn right, drive forward");
+        telemetry.addData("Status", "Ready - shoot, forward, strafe left, forward");
         telemetry.update();
 
         waitForStart();
@@ -132,10 +133,13 @@ public class LeaveAuto extends LinearOpMode {
             idle();
         }
 
-        // 4. Turn right a little (same signs as a positive right stick in TeleOp).
-        runDrive(TURN_POWER, TURN_POWER, -TURN_POWER, -TURN_POWER, TURN_TIME_SECONDS, "Turning right");
+        // 4. Drive forward briefly.
+        runDrive(DRIVE_POWER, DRIVE_POWER, DRIVE_POWER, DRIVE_POWER, FIRST_FORWARD_TIME_SECONDS, "Driving forward (first)");
 
-        // 5. Drive straight forward.
+        // 5. Strafe left (same signs as pushing the left stick left in TeleOp).
+        runDrive(-STRAFE_POWER, STRAFE_POWER, STRAFE_POWER, -STRAFE_POWER, STRAFE_TIME_SECONDS, "Strafing left");
+
+        // 6. Drive straight forward.
         runDrive(DRIVE_POWER, DRIVE_POWER, DRIVE_POWER, DRIVE_POWER, DRIVE_TIME_SECONDS, "Driving forward");
 
         telemetry.addData("Step", "Done");

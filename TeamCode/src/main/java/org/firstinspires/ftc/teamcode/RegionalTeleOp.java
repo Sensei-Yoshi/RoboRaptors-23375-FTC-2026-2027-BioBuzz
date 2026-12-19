@@ -15,7 +15,9 @@ import com.qualcomm.robotcore.hardware.Servo;
  *   A           - toggle intake in
  *   B           - toggle intake out
  *   X           - toggle shoot motor on/off (velocity controlled)
- *   Y           - toggle gate open/closed
+ *   Y           - toggle gate open/closed (light shows green when closed, red when open)
+ *   D-pad up/down    - raise/lower shooter speed by a big step
+ *   D-pad right/left - raise/lower shooter speed by a small step
  *
  * The turret servo is commanded once when the match starts and never moves after that.
  * Servos are not commanded during init, so the robot stays still until PLAY is pressed.
@@ -32,12 +34,17 @@ public class RegionalTeleOp extends OpMode {
     private static final String SHOOT_NAME = "shoot";
     private static final String GATE_NAME = "servo";
     private static final String TURRET_NAME = "turret";
+    private static final String LIGHT_NAME = "light";
 
-    private static final double INTAKE_POWER = 0.78;
+    private static final double INTAKE_POWER = 0.9;
 
     // Gate positions measured with the Motor Toggle Test op mode.
-    private static final double GATE_CLOSED = 0.21;
-    private static final double GATE_OPEN = 0.13;
+    private static final double GATE_CLOSED = 0.48;
+    private static final double GATE_OPEN = 0.59;
+
+    // PWM indicator light positions.
+    private static final double LIGHT_GREEN = 0.5;
+    private static final double LIGHT_RED = 0.277;
 
     // TODO: set this to the position that points the turret where you want it.
     private static final double TURRET_POSITION = 0.625;
@@ -45,7 +52,12 @@ public class RegionalTeleOp extends OpMode {
     // Shoot motor speed in encoder ticks per second.
     // TODO: tune on the robot. These assume a 6000 RPM motor with 28 ticks per
     // revolution (2800 ticks/sec at full speed). F is about 32767 / max ticks per sec.
-    private static final double SHOOT_VELOCITY = 1390;
+    private static final double SHOOT_VELOCITY = 1365;
+    // D-pad speed adjustment, in ticks per second.
+    private static final double SHOOT_STEP_BIG = 50;
+    private static final double SHOOT_STEP_SMALL = 10;
+    private static final double SHOOT_VELOCITY_MIN = 0;
+    private static final double SHOOT_VELOCITY_MAX = 2800;
     private static final double SHOOT_P = 10.0;
     private static final double SHOOT_I = 3.0;
     private static final double SHOOT_D = 0.0;
@@ -61,9 +73,11 @@ public class RegionalTeleOp extends OpMode {
     private DcMotorEx shoot;
     private Servo gate;
     private Servo turret;
+    private Servo light;
 
     private IntakeState intakeState = IntakeState.OFF;
     private boolean shootOn = false;
+    private double shootVelocity = SHOOT_VELOCITY;
     private boolean gateOpen = false;
 
     @Override
@@ -74,7 +88,7 @@ public class RegionalTeleOp extends OpMode {
         backRight = hardwareMap.get(DcMotor.class, BACK_RIGHT_NAME);
 
         // The left side is mounted mirrored, so it runs reversed to drive forward.
-        frontLeft.setDirection(DcMotorSimple.Direction.REVERSE);
+        frontLeft.setDirection(DcMotorSimple.Direction.FORWARD);
         backLeft.setDirection(DcMotorSimple.Direction.FORWARD);
         frontRight.setDirection(DcMotorSimple.Direction.REVERSE);
         backRight.setDirection(DcMotorSimple.Direction.REVERSE);
@@ -95,9 +109,10 @@ public class RegionalTeleOp extends OpMode {
         shoot.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
         shoot.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
         shoot.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-        shoot.setPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER, new PIDFCoefficients(300, 0, 5, 10));
+        shoot.setPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER, new PIDFCoefficients(300, 0, 5, 20));
         gate = hardwareMap.get(Servo.class, GATE_NAME);
         turret = hardwareMap.get(Servo.class, TURRET_NAME);
+        light = hardwareMap.get(Servo.class, LIGHT_NAME);
 
         telemetry.addData("Status", "Initialized");
         telemetry.update();
@@ -107,7 +122,7 @@ public class RegionalTeleOp extends OpMode {
     public void start() {
         // The only turret command in this op mode; the servo holds this position.
         turret.setPosition(TURRET_POSITION);
-        gate.setPosition(GATE_CLOSED);
+        setGate(false);
 
         // Discard presses from before PLAY (such as Start + A to assign the gamepad)
         // so nothing switches on by itself on the first loop.
@@ -115,6 +130,10 @@ public class RegionalTeleOp extends OpMode {
         gamepad1.bWasPressed();
         gamepad1.xWasPressed();
         gamepad1.yWasPressed();
+        gamepad1.dpadUpWasPressed();
+        gamepad1.dpadDownWasPressed();
+        gamepad1.dpadLeftWasPressed();
+        gamepad1.dpadRightWasPressed();
     }
 
     @Override
@@ -126,7 +145,8 @@ public class RegionalTeleOp extends OpMode {
 
         telemetry.addData("Intake", intakeState);
         telemetry.addData("Shooter", shootOn ? "ON" : "OFF");
-        telemetry.addData("Shooter Target", "%.0f ticks/sec", shootOn ? SHOOT_VELOCITY : 0.0);
+        telemetry.addData("Shooter Target", "%.0f ticks/sec", shootOn ? shootVelocity : 0.0);
+        telemetry.addData("Shooter Set Speed", "%.0f ticks/sec (D-pad to adjust)", shootVelocity);
         telemetry.addData("Shooter Velocity", "%.0f ticks/sec", shoot.getVelocity());
         telemetry.addData("Gate", gateOpen ? "OPEN" : "CLOSED");
         telemetry.addData("Turret", "%.2f", turret.getPosition());
@@ -145,7 +165,7 @@ public class RegionalTeleOp extends OpMode {
 
     private void drive() {
         double y = -gamepad1.left_stick_y; // Remember, Y stick value is reversed
-        double x = gamepad1.left_stick_x * 1.1; // Counteract imperfect strafing
+        double x = gamepad1.left_stick_x; // Counteract imperfect strafing
         double rx = gamepad1.right_stick_x;
 
 
@@ -161,8 +181,8 @@ public class RegionalTeleOp extends OpMode {
 
         frontLeft.setPower(frontLeftPower);
         backLeft.setPower(backLeftPower);
-        frontRight.setPower(frontRightPower);
-        backRight.setPower(backRightPower);
+       frontRight.setPower(frontRightPower);
+       backRight.setPower(backRightPower);
     }
 
     private void updateIntake() {
@@ -189,10 +209,25 @@ public class RegionalTeleOp extends OpMode {
     }
 
     private void updateShooter() {
+        double change = 0.0;
+        if (gamepad1.dpadUpWasPressed()) change += SHOOT_STEP_BIG;
+        if (gamepad1.dpadDownWasPressed()) change -= SHOOT_STEP_BIG;
+        if (gamepad1.dpadRightWasPressed()) change += SHOOT_STEP_SMALL;
+        if (gamepad1.dpadLeftWasPressed()) change -= SHOOT_STEP_SMALL;
+
+        if (change != 0.0) {
+            shootVelocity = Math.max(SHOOT_VELOCITY_MIN,
+                    Math.min(SHOOT_VELOCITY_MAX, shootVelocity + change));
+            // Apply right away if the flywheel is already spinning.
+            if (shootOn) {
+                shoot.setVelocity(shootVelocity);
+            }
+        }
+
         if (gamepad1.xWasPressed()) {
             shootOn = !shootOn;
             if (shootOn) {
-                shoot.setVelocity(SHOOT_VELOCITY);
+                shoot.setVelocity(shootVelocity);
             } else {
                 shoot.setPower(0.0);
             }
@@ -201,8 +236,14 @@ public class RegionalTeleOp extends OpMode {
 
     private void updateGate() {
         if (gamepad1.yWasPressed()) {
-            gateOpen = !gateOpen;
-            gate.setPosition(gateOpen ? GATE_OPEN : GATE_CLOSED);
+            setGate(!gateOpen);
         }
+    }
+
+    // Moves the gate and keeps the light in sync: green when closed, red when open.
+    private void setGate(boolean open) {
+        gateOpen = open;
+        gate.setPosition(open ? GATE_OPEN : GATE_CLOSED);
+        light.setPosition(open ? LIGHT_RED : LIGHT_GREEN);
     }
 }

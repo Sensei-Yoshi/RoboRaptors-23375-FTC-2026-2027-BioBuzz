@@ -22,7 +22,7 @@ public class intaketests extends OpMode {
     // Must match the motor's name in the active robot configuration.
     private static final String MOTOR_NAME = "intake";
     private static final String MOTOR_NAME2 = "shoot";
-    private static final double MOTOR_POWER = 1.0;
+    private static final double MOTOR_POWER = -1.0;
     private static final double MOTOR2_POWER_STEP = 0.02;
     private static final String SERVO_NAME = "servo";
     private static final double SERVO_STEP = 0.05;
