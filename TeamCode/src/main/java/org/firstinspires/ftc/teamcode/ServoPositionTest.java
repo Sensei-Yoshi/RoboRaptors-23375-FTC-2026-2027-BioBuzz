@@ -14,7 +14,7 @@ import com.qualcomm.robotcore.hardware.Servo;
 public class ServoPositionTest extends OpMode {
 
     // Must match the servo's name in the active robot configuration.
-    private static final String SERVO_NAME = "servo";
+    private static final String SERVO_NAME = "light";
     private static final double SERVO_STEP = 0.01;
 
     private Servo servo;
