@@ -15,7 +15,7 @@ import com.qualcomm.robotcore.hardware.Servo;
  *   A           - toggle intake in
  *   B           - toggle intake out
  *   X           - toggle shoot motor on/off (velocity controlled)
- *   Y           - toggle gate open/closed (light shows green when closed, red when open)
+ *   Y           - toggle gate open/closed
  *   D-pad up/down    - raise/lower shooter speed by a big step
  *   D-pad right/left - raise/lower shooter speed by a small step
  *
@@ -36,23 +36,22 @@ public class RegionalTeleOp extends OpMode {
     private static final String TURRET_NAME = "turret";
     private static final String LIGHT_NAME = "light";
 
-    private static final double INTAKE_POWER = 0.9;
+    private static final double INTAKE_POWER = 1;
 
     // Gate positions measured with the Motor Toggle Test op mode.
     private static final double GATE_CLOSED = 0.48;
-    private static final double GATE_OPEN = 0.59;
+    private static final double GATE_OPEN = 0.55;
 
-    // PWM indicator light positions.
-    private static final double LIGHT_GREEN = 0.5;
-    private static final double LIGHT_RED = 0.277;
+    // PWM indicator light position, set once at PLAY and held for the whole match.
+    private static final double LIGHT_POSITION = 0.81;
 
     // TODO: set this to the position that points the turret where you want it.
-    private static final double TURRET_POSITION = 0.625;
+    private static final double TURRET_POSITION = 0.26;
 
     // Shoot motor speed in encoder ticks per second.
     // TODO: tune on the robot. These assume a 6000 RPM motor with 28 ticks per
     // revolution (2800 ticks/sec at full speed). F is about 32767 / max ticks per sec.
-    private static final double SHOOT_VELOCITY = 1365;
+    private static final double SHOOT_VELOCITY = 1370;
     // D-pad speed adjustment, in ticks per second.
     private static final double SHOOT_STEP_BIG = 50;
     private static final double SHOOT_STEP_SMALL = 10;
@@ -96,6 +95,7 @@ public class RegionalTeleOp extends OpMode {
         for (DcMotor motor : new DcMotor[] {frontLeft, frontRight, backLeft, backRight}) {
             motor.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
             motor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+            //hi
         }
 
         intake = hardwareMap.get(DcMotor.class, INTAKE_NAME);
@@ -122,6 +122,7 @@ public class RegionalTeleOp extends OpMode {
     public void start() {
         // The only turret command in this op mode; the servo holds this position.
         turret.setPosition(TURRET_POSITION);
+        light.setPosition(LIGHT_POSITION);
         setGate(false);
 
         // Discard presses from before PLAY (such as Start + A to assign the gamepad)
@@ -240,10 +241,9 @@ public class RegionalTeleOp extends OpMode {
         }
     }
 
-    // Moves the gate and keeps the light in sync: green when closed, red when open.
+    // Moves the gate.
     private void setGate(boolean open) {
         gateOpen = open;
         gate.setPosition(open ? GATE_OPEN : GATE_CLOSED);
-        light.setPosition(open ? LIGHT_RED : LIGHT_GREEN);
     }
 }
