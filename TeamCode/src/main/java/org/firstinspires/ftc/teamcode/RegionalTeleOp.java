@@ -7,15 +7,17 @@ import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.PIDFCoefficients;
 import com.qualcomm.robotcore.hardware.Servo;
+import com.qualcomm.robotcore.util.ElapsedTime;
 
 /**
  * Regional driver-controlled op mode. All controls are on gamepad 1:
- *   Left stick  - drive forward/backward, strafe side to side, and any angle in between
- *   Right stick - turn (left/right)
- *   A           - toggle intake in
- *   B           - toggle intake out
- *   X           - toggle shoot motor on/off (velocity controlled)
- *   Y           - toggle gate open/closed
+ *   Left stick    - drive forward/backward, strafe side to side, and any angle in between
+ *   Right stick   - turn (left/right)
+ *   A             - toggle intake in
+ *   B             - toggle intake out
+ *   X             - toggle shoot motor on/off (velocity controlled)
+ *   Y             - toggle gate open/closed
+ *   Right trigger - open the gate for 1 second to shoot all 4 balls, then close it
  *
  * The turret servo is commanded once when the match starts and never moves after that.
  * Servos are not commanded during init, so the robot stays still until PLAY is pressed.
@@ -33,11 +35,14 @@ public class RegionalTeleOp extends OpMode {
     private static final String GATE_NAME = "servo";
     private static final String TURRET_NAME = "turret";
 
-    private static final double INTAKE_POWER = 0.78;
+    private static final double INTAKE_POWER = 0.9;
 
     // Gate positions measured with the Motor Toggle Test op mode.
     private static final double GATE_CLOSED = 0.21;
     private static final double GATE_OPEN = 0.13;
+
+    // How long the gate stays open when you press the right trigger (seconds).
+    private static final double GATE_OPEN_TIME = 1.0;
 
     // TODO: set this to the position that points the turret where you want it.
     private static final double TURRET_POSITION = 0.625;
@@ -65,6 +70,9 @@ public class RegionalTeleOp extends OpMode {
     private IntakeState intakeState = IntakeState.OFF;
     private boolean shootOn = false;
     private boolean gateOpen = false;
+
+    private final ElapsedTime gateTimer = new ElapsedTime();
+    private boolean autoGate = false;
 
     @Override
     public void init() {
@@ -123,6 +131,7 @@ public class RegionalTeleOp extends OpMode {
         updateIntake();
         updateShooter();
         updateGate();
+        updateRightTrigger();
 
         telemetry.addData("Intake", intakeState);
         telemetry.addData("Shooter", shootOn ? "ON" : "OFF");
@@ -148,11 +157,8 @@ public class RegionalTeleOp extends OpMode {
         double x = gamepad1.left_stick_x * 1.1; // Counteract imperfect strafing
         double rx = gamepad1.right_stick_x;
 
-
         // Scale everything down together so a combined move keeps its direction
         // instead of clipping at full power.
-
-        //frontRight.setPower(1);
         double denominator = Math.max(Math.abs(y) + Math.abs(x) + Math.abs(rx), 1);
         double frontLeftPower = (y + x + rx) / denominator;
         double backLeftPower = (y - x + rx) / denominator;
@@ -203,6 +209,23 @@ public class RegionalTeleOp extends OpMode {
         if (gamepad1.yWasPressed()) {
             gateOpen = !gateOpen;
             gate.setPosition(gateOpen ? GATE_OPEN : GATE_CLOSED);
+        }
+    }
+
+    private void updateRightTrigger() {
+        // Right trigger open the gate to shoot all 4 balls
+        if (gamepad1.right_trigger > 0.5 && !autoGate) {
+            autoGate = true;
+            gateOpen = true;
+            gate.setPosition(GATE_OPEN);
+            gateTimer.reset();
+        }
+
+        // After the time is up, close the gate again
+        if (autoGate && gateTimer.seconds() > GATE_OPEN_TIME) {
+            autoGate = false;
+            gateOpen = false;
+            gate.setPosition(GATE_CLOSED);
         }
     }
 }
