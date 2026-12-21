@@ -18,6 +18,7 @@ import com.qualcomm.robotcore.util.ElapsedTime;
  *   X             - toggle shoot motor on/off (velocity controlled)
  *   Y             - toggle gate open/closed
  *   Right trigger - open the gate for 1 second to shoot all 4 balls, then close it
+ *   Left trigger  - toggle flower up/down
  *
  * The turret servo is commanded once when the match starts and never moves after that.
  * Servos are not commanded during init, so the robot stays still until PLAY is pressed.
@@ -34,19 +35,24 @@ public class RegionalTeleOp extends OpMode {
     private static final String SHOOT_NAME = "shoot";
     private static final String GATE_NAME = "servo";
     private static final String TURRET_NAME = "turret";
-    private static final String LIGHT_NAME = "light";
+    // The flower servo is still named "light" in the robot configuration.
+    private static final String FLOWER_NAME = "light";
 
-    private static final double INTAKE_POWER = 0.9;
+    private static final double INTAKE_POWER = 1;
 
     // Gate positions measured with the Motor Toggle Test op mode.
-    private static final double GATE_CLOSED = 0.48;
-    private static final double GATE_OPEN = 0.55;
+    private static final double GATE_OPEN = 0.48;
+    private static final double GATE_CLOSED = 0.55;
 
-    // PWM indicator light position, set once at PLAY and held for the whole match.
-    private static final double LIGHT_POSITION = 0.81;
+    // Flower servo positions. Left trigger toggles between them.
+    private static final double FLOWER_DOWN = 0.38;
+    private static final double FLOWER_UP = 0.81;
+
+    // How far a trigger must be pulled to count as pressed.
+    private static final double TRIGGER_THRESHOLD = 0.5;
 
     // How long the gate stays open when you press the right trigger (seconds).
-    private static final double GATE_OPEN_TIME = 1.0;
+    private static final double GATE_OPEN_TIME = 1.15;
 
     // TODO: set this to the position that points the turret where you want it.
     private static final double TURRET_POSITION = 0.26;
@@ -75,7 +81,7 @@ public class RegionalTeleOp extends OpMode {
     private DcMotorEx shoot;
     private Servo gate;
     private Servo turret;
-    private Servo light;
+    private Servo flower;
 
     private IntakeState intakeState = IntakeState.OFF;
     private boolean shootOn = false;
@@ -84,6 +90,9 @@ public class RegionalTeleOp extends OpMode {
 
     private final ElapsedTime gateTimer = new ElapsedTime();
     private boolean autoGate = false;
+
+    private boolean flowerUp = true;
+    private boolean leftTriggerWasDown = false;
 
     @Override
     public void init() {
@@ -118,7 +127,7 @@ public class RegionalTeleOp extends OpMode {
         shoot.setPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER, new PIDFCoefficients(300, 0, 5, 20));
         gate = hardwareMap.get(Servo.class, GATE_NAME);
         turret = hardwareMap.get(Servo.class, TURRET_NAME);
-        light = hardwareMap.get(Servo.class, LIGHT_NAME);
+        flower = hardwareMap.get(Servo.class, FLOWER_NAME);
 
         telemetry.addData("Status", "Initialized");
         telemetry.update();
@@ -128,7 +137,9 @@ public class RegionalTeleOp extends OpMode {
     public void start() {
         // The only turret command in this op mode; the servo holds this position.
         turret.setPosition(TURRET_POSITION);
-        light.setPosition(LIGHT_POSITION);
+        flower.setPosition(FLOWER_UP);
+        gate.setPosition(GATE_CLOSED);
+
 
 
         // Discard presses from before PLAY (such as Start + A to assign the gamepad)
@@ -137,6 +148,7 @@ public class RegionalTeleOp extends OpMode {
         gamepad1.bWasPressed();
         gamepad1.xWasPressed();
         gamepad1.yWasPressed();
+        leftTriggerWasDown = gamepad1.left_trigger > TRIGGER_THRESHOLD;
     }
 
     @Override
@@ -144,8 +156,9 @@ public class RegionalTeleOp extends OpMode {
         drive();
         updateIntake();
         updateShooter();
-        updateGate();
         updateRightTrigger();
+        updateFlower();
+
 
         telemetry.addData("Intake", intakeState);
         telemetry.addData("Shooter", shootOn ? "ON" : "OFF");
@@ -153,6 +166,7 @@ public class RegionalTeleOp extends OpMode {
         telemetry.addData("Shooter Velocity", "%.0f ticks/sec", shoot.getVelocity());
         telemetry.addData("Gate", gateOpen ? "OPEN" : "CLOSED");
         telemetry.addData("Turret", "%.2f", turret.getPosition());
+        telemetry.addData("Flower", flowerUp ? "UP" : "DOWN");
         telemetry.update();
     }
 
@@ -219,12 +233,6 @@ public class RegionalTeleOp extends OpMode {
         }
     }
 
-    private void updateGate() {
-        if (gamepad1.yWasPressed()) {
-            gateOpen = !gateOpen;
-            gate.setPosition(gateOpen ? GATE_OPEN : GATE_CLOSED);
-        }
-    }
 
     private void updateRightTrigger() {
         // Right trigger open the gate to shoot all 4 balls
@@ -241,5 +249,16 @@ public class RegionalTeleOp extends OpMode {
             gateOpen = false;
             gate.setPosition(GATE_CLOSED);
         }
+    }
+
+    private void updateFlower() {
+        // Left trigger toggles the flower. Only acts on the pull, so holding
+        // the trigger down does not keep flipping it.
+        boolean leftTriggerDown = gamepad1.left_trigger > TRIGGER_THRESHOLD;
+        if (leftTriggerDown && !leftTriggerWasDown) {
+            flowerUp = !flowerUp;
+            flower.setPosition(flowerUp ? FLOWER_UP : FLOWER_DOWN);
+        }
+        leftTriggerWasDown = leftTriggerDown;
     }
 }
