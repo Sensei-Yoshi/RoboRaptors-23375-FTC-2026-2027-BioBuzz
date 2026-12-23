@@ -30,7 +30,8 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
  *
  * Shooter, gate, intake and flower settings are the same as RegionalTeleOp.
  *
- * The turret servo always aims at the red hive using the robot pose from PedroPathing.
+ * The turret servo always aims at whichever red hive point is closer to the robot,
+ * using the robot pose from PedroPathing.
  */
 @TeleOp(name = "Teleop_Turret_basic", group = "Competition")
 public class Teleop_Turret_basic extends OpMode {
@@ -55,9 +56,15 @@ public class Teleop_Turret_basic extends OpMode {
     private static final double TRIGGER_THRESHOLD = 0.5;
 
     // Turret aiming
-    // Red hive position
+    // Red hive positions
     private static final double HIVE_X = 58;
     private static final double HIVE_Y = 57;
+
+    private static final double HIVE_X2 = 57;
+    private static final double HIVE_Y2 = 83;
+
+    // The other hive must be this many inches closer before the turret switches.
+    private static final double HIVE_SWITCH_MARGIN = 4;
 
     private static final Pose START_POSE = new Pose(9.1, 8.8, Math.toRadians(90));
 
@@ -96,6 +103,7 @@ public class Teleop_Turret_basic extends OpMode {
     private String turretStatus = "";
     private double turretTrimDeg = TURRET_TRIM_DEG;
     private double lastTurretPosition = -1; // last position sent; -1 = none yet
+    private boolean aimingAtSecondHive = false;
 
     private final ElapsedTime gateTimer = new ElapsedTime();
     private boolean autoGate = false;
@@ -191,11 +199,22 @@ public class Teleop_Turret_basic extends OpMode {
 
         Pose pose = follower.pose();
 
-        // Direction from the robot to the hive on the field
-        double angleToHive = Math.atan2(HIVE_Y - pose.y(), HIVE_X - pose.x());
+        // Distance from the robot to each hive point
+        double distance1 = Math.hypot(HIVE_X - pose.x(), HIVE_Y - pose.y());
+        double distance2 = Math.hypot(HIVE_X2 - pose.x(), HIVE_Y2 - pose.y());
 
-        // Turn that into an angle relative to the robot's front, wrapped to -180..180
-        double relative = angleToHive - pose.heading();
+        // Switch only when the other one is clearly closer
+        if (aimingAtSecondHive && distance1 < distance2 - HIVE_SWITCH_MARGIN) {
+            aimingAtSecondHive = false;
+        } else if (!aimingAtSecondHive && distance2 < distance1 - HIVE_SWITCH_MARGIN) {
+            aimingAtSecondHive = true;
+        }
+
+        double targetX = aimingAtSecondHive ? HIVE_X2 : HIVE_X;
+        double targetY = aimingAtSecondHive ? HIVE_Y2 : HIVE_Y;
+
+        // Angle to the chosen hive, relative to the robot's front, wrapped to -180..180
+        double relative = Math.atan2(targetY - pose.y(), targetX - pose.x()) - pose.heading();
         relative = Math.atan2(Math.sin(relative), Math.cos(relative));
 
         // Turn the angle into a servo position
@@ -208,10 +227,11 @@ public class Teleop_Turret_basic extends OpMode {
             lastTurretPosition = target;
         }
 
+        String hive = aimingAtSecondHive ? "Hive 2: " : "Hive 1: ";
         if (position >= TURRET_MIN && position <= TURRET_MAX) {
-            turretStatus = "in range";
+            turretStatus = hive + "in range";
         } else {
-            turretStatus = relative > 0 ? "TURN ROBOT LEFT" : "TURN ROBOT RIGHT";
+            turretStatus = hive + (relative > 0 ? "TURN ROBOT LEFT" : "TURN ROBOT RIGHT");
         }
     }
 
