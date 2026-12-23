@@ -11,20 +11,26 @@ import com.qualcomm.robotcore.hardware.PIDFCoefficients;
 import com.qualcomm.robotcore.hardware.PwmControl;
 import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.hardware.ServoImplEx;
+import com.qualcomm.robotcore.util.ElapsedTime;
 import com.qualcomm.robotcore.util.Range;
 
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
 /**
  * Regional driver-controlled op mode. All controls are on gamepad 1:
- *   Left stick  - drive forward/backward and strafe
- *   Right stick - turn
- *   A           - toggle intake in
- *   B           - toggle intake out
- *   X           - toggle shoot motor on/off (velocity controlled)
- *   Y           - toggle gate open/closed
+ *   Left stick    - drive forward/backward and strafe
+ *   Right stick   - turn
+ *   A             - toggle intake in
+ *   B             - toggle intake out
+ *   X             - toggle shoot motor on/off (velocity controlled)
+ *   Y             - toggle gate open/closed
+ *   Right trigger - open the gate long enough to shoot all 4 balls, then close it
+ *   Left trigger  - toggle flower up/down
+ *   D-pad left / right - nudge the turret aim 1 degree left / right
  *
- * The turret servo always aims at the blue hive using the robot pose from PedroPathing.
+ * Shooter, gate, intake and flower settings are the same as RegionalTeleOp.
+ *
+ * The turret servo always aims at the red hive using the robot pose from PedroPathing.
  */
 @TeleOp(name = "Teleop_Turret_basic", group = "Competition")
 public class Teleop_Turret_basic extends OpMode {
@@ -33,17 +39,27 @@ public class Teleop_Turret_basic extends OpMode {
     private static final String SHOOT_NAME = "shoot";
     private static final String GATE_NAME = "servo";
     private static final String TURRET_NAME = "turret";
+    // The flower servo is still named "light" in the robot configuration.
+    private static final String FLOWER_NAME = "light";
 
-    private static final double INTAKE_POWER = 0.6;
-    private static final double GATE_CLOSED = 0.55; // same as RegionalTeleOp
+    private static final double INTAKE_POWER = 1;
+    private static final double GATE_CLOSED = 0.55;
     private static final double GATE_OPEN = 0.48;
+    // How long the gate stays open when you press the right trigger (seconds).
+    private static final double GATE_OPEN_TIME = 1.15;
+
+    private static final double FLOWER_DOWN = 0.38;
+    private static final double FLOWER_UP = 0.81;
+
+    // How far a trigger must be pulled to count as pressed.
+    private static final double TRIGGER_THRESHOLD = 0.5;
 
     // Turret aiming
-    // Blue hive position
-    private static final double HIVE_X = 84.75;
-    private static final double HIVE_Y = 80.75;
+    // Red hive position
+    private static final double HIVE_X = 58;
+    private static final double HIVE_Y = 57;
 
-    private static final Pose START_POSE = new Pose(82.7, 133.2, Math.toRadians(270));
+    private static final Pose START_POSE = new Pose(9.1, 8.8, Math.toRadians(90));
 
     // Normal servo range, the same as TurretTest before Y is pressed.
     private static final PwmControl.PwmRange TURRET_PWM_RANGE = new PwmControl.PwmRange(600, 2400);
@@ -52,12 +68,18 @@ public class Teleop_Turret_basic extends OpMode {
     private static final double TURRET_CENTER = 0.480;     // servo position when the turret faces forward
     private static final double TURRET_RANGE_DEG = 126.8;  // degrees the turret turns for servo 0 -> 1
     private static final double TURRET_DIRECTION = 1;      // higher servo position = turret turns left
-    // The turret never goes past these: 45 degrees right and 45 degrees left.
-    private static final double TURRET_MIN = 0.120;
+    // The turret never goes past these: about 61 degrees right and 45 degrees left.
+    private static final double TURRET_MIN = 0.0;
     private static final double TURRET_MAX = 0.830;
+    // Aim correction in degrees, positive = left. The D-pad changes it while driving;
+    // put the value that works here to keep it.
+    private static final double TURRET_TRIM_DEG = 2;
+    private static final double TURRET_TRIM_STEP_DEG = 1;
+    // Angle changes smaller than this are ignored so the servo doesn't jitter.
+    private static final double TURRET_DEADBAND_DEG = 0.5;
 
     // Shoot motor speed in encoder ticks per second.
-    private static final double SHOOT_VELOCITY = 1390;
+    private static final double SHOOT_VELOCITY = 1370;
 
     private enum IntakeState { OFF, IN, OUT }
 
@@ -66,11 +88,20 @@ public class Teleop_Turret_basic extends OpMode {
     private DcMotorEx shoot;
     private Servo gate;
     private ServoImplEx turret;
+    private Servo flower;
 
     private IntakeState intakeState = IntakeState.OFF;
     private boolean shootOn = false;
     private boolean gateOpen = false;
     private String turretStatus = "";
+    private double turretTrimDeg = TURRET_TRIM_DEG;
+    private double lastTurretPosition = -1; // last position sent; -1 = none yet
+
+    private final ElapsedTime gateTimer = new ElapsedTime();
+    private boolean autoGate = false;
+
+    private boolean flowerUp = true;
+    private boolean leftTriggerWasDown = false;
 
     @Override
     public void init() {
@@ -87,11 +118,12 @@ public class Teleop_Turret_basic extends OpMode {
         shoot.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
         shoot.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
         shoot.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-        shoot.setPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER, new PIDFCoefficients(300, 0, 5, 10));
+        shoot.setPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER, new PIDFCoefficients(300, 0, 5, 20));
 
         gate = hardwareMap.get(Servo.class, GATE_NAME);
         turret = hardwareMap.get(ServoImplEx.class, TURRET_NAME);
         turret.setPwmRange(TURRET_PWM_RANGE);
+        flower = hardwareMap.get(Servo.class, FLOWER_NAME);
 
         telemetry.addData("Status", "Initialized");
         telemetry.update();
@@ -99,6 +131,7 @@ public class Teleop_Turret_basic extends OpMode {
 
     @Override
     public void start() {
+        flower.setPosition(FLOWER_UP);
         gate.setPosition(GATE_CLOSED);
 
         // Discard presses from before PLAY.
@@ -106,6 +139,9 @@ public class Teleop_Turret_basic extends OpMode {
         gamepad1.bWasPressed();
         gamepad1.xWasPressed();
         gamepad1.yWasPressed();
+        gamepad1.dpadLeftWasPressed();
+        gamepad1.dpadRightWasPressed();
+        leftTriggerWasDown = gamepad1.left_trigger > TRIGGER_THRESHOLD;
     }
 
     @Override
@@ -115,14 +151,20 @@ public class Teleop_Turret_basic extends OpMode {
         updateIntake();
         updateShooter();
         updateGate();
+        updateRightTrigger();
+        updateFlower();
 
         Pose pose = follower.pose();
         telemetry.addData("Pose", "x=%.1f y=%.1f h=%.0f deg",
                 pose.x(), pose.y(), Math.toDegrees(pose.heading()));
-        telemetry.addData("Turret servo", "%.2f", turret.getPosition());
+        telemetry.addData("Turret servo", "%.3f", lastTurretPosition);
+        telemetry.addData("Turret trim", "%.0f deg", turretTrimDeg);
         telemetry.addData("Turret", turretStatus);
         telemetry.addData("Shooter", shootOn ? "ON" : "OFF");
+        telemetry.addData("Shooter Target", "%.0f ticks/sec", shootOn ? SHOOT_VELOCITY : 0.0);
+        telemetry.addData("Shooter Velocity", "%.0f ticks/sec", shoot.getVelocity());
         telemetry.addData("Gate", gateOpen ? "OPEN" : "CLOSED");
+        telemetry.addData("Flower", flowerUp ? "UP" : "DOWN");
         telemetry.update();
     }
 
@@ -144,6 +186,9 @@ public class Teleop_Turret_basic extends OpMode {
     }
 
     private void aimTurret() {
+        if (gamepad1.dpadLeftWasPressed()) turretTrimDeg += TURRET_TRIM_STEP_DEG;
+        if (gamepad1.dpadRightWasPressed()) turretTrimDeg -= TURRET_TRIM_STEP_DEG;
+
         Pose pose = follower.pose();
 
         // Direction from the robot to the hive on the field
@@ -154,8 +199,14 @@ public class Teleop_Turret_basic extends OpMode {
         relative = Math.atan2(Math.sin(relative), Math.cos(relative));
 
         // Turn the angle into a servo position
-        double position = TURRET_CENTER + TURRET_DIRECTION * Math.toDegrees(relative) / TURRET_RANGE_DEG;
-        turret.setPosition(Range.clip(position, TURRET_MIN, TURRET_MAX));
+        double position = TURRET_CENTER + TURRET_DIRECTION
+                * (Math.toDegrees(relative) + turretTrimDeg) / TURRET_RANGE_DEG;
+        double target = Range.clip(position, TURRET_MIN, TURRET_MAX);
+        if (lastTurretPosition < 0
+                || Math.abs(target - lastTurretPosition) > TURRET_DEADBAND_DEG / TURRET_RANGE_DEG) {
+            turret.setPosition(target);
+            lastTurretPosition = target;
+        }
 
         if (position >= TURRET_MIN && position <= TURRET_MAX) {
             turretStatus = "in range";
@@ -198,8 +249,36 @@ public class Teleop_Turret_basic extends OpMode {
 
     private void updateGate() {
         if (gamepad1.yWasPressed()) {
+            autoGate = false; // Y takes over from the right trigger's timer
             gateOpen = !gateOpen;
             gate.setPosition(gateOpen ? GATE_OPEN : GATE_CLOSED);
         }
+    }
+
+    private void updateRightTrigger() {
+        // Right trigger opens the gate to shoot all 4 balls
+        if (gamepad1.right_trigger > TRIGGER_THRESHOLD && !autoGate) {
+            autoGate = true;
+            gateOpen = true;
+            gate.setPosition(GATE_OPEN);
+            gateTimer.reset();
+        }
+
+        // After the time is up, close the gate again
+        if (autoGate && gateTimer.seconds() > GATE_OPEN_TIME) {
+            autoGate = false;
+            gateOpen = false;
+            gate.setPosition(GATE_CLOSED);
+        }
+    }
+
+    private void updateFlower() {
+        // Only acts on the pull, so holding the trigger down does not keep flipping it.
+        boolean leftTriggerDown = gamepad1.left_trigger > TRIGGER_THRESHOLD;
+        if (leftTriggerDown && !leftTriggerWasDown) {
+            flowerUp = !flowerUp;
+            flower.setPosition(flowerUp ? FLOWER_UP : FLOWER_DOWN);
+        }
+        leftTriggerWasDown = leftTriggerDown;
     }
 }
